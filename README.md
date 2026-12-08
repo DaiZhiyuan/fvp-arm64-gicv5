@@ -10,26 +10,28 @@ It integrates a bootable Linux kernel carrying the GICv5 host driver patchset, c
 * **Linux Kernel**: mainline **`linux-7.4-rc4`** with native GICv5 support (host driver and KVM vGICv5) (`linux/Image`).
 * **TF-A Firmware**: Integrated Trusted Firmware-A with native GICv5 driver support (`tf-a/bl1.bin`, `tf-a/fip.bin`).
 * **Device Tree & Config**: Hardware configuration via `dts/fvp-base-gicv5.dts` and `conf/gicv5.yaml`.
-* **Out-of-the-Box Execution**: Pre-compiled binaries managed via Git LFS for rapid prototyping without toolchain setup.
+* **KVM Virtualization & Guest (`lkvm`)**: Includes `/opt/kvm-selftests/arm64/` and a statically linked `kvmtool` (`/bin/lkvm`) with reusable guest images under `/opt/vm/` for booting GICv5 KVM guests.
+* **IRS Command Tracing**: Optional `--trace-on` mode in `run_fvp.sh` via FVP `GenericTrace.so` for capturing GICv5 IRS upstream/downstream commands.
+* **Out-of-the-Box Execution**: Pre-compiled binaries (`rootfs/rootfs.ext2` managed via Git LFS) for rapid prototyping without toolchain setup.
 
 ## Repository Structure
 
 ```text
 .
+├── .gitattributes              # Git LFS tracking rules (rootfs/rootfs.ext2)
 ├── conf/
 │   └── gicv5.yaml              # GICv5 model configuration specs
 ├── dts/
 │   └── fvp-base-gicv5.dts      # Device tree source for GICv5 FVP
 ├── linux/
-│   └── Image                   # Pre-built ARM64 Linux kernel image
+│   └── Image                   # Pre-built ARM64 Linux 7.4-rc4 kernel image
 ├── rootfs/
-│   └── rootfs.ext2             # Root filesystem image
+│   └── rootfs.ext2             # 256 MiB ext2 rootfs (Git LFS; includes /bin/lkvm, /opt/kvm-selftests, /opt/vm)
 ├── tf-a/
 │   ├── bl1.bin                 # TF-A Bootloader Level 1
 │   └── fip.bin                 # Firmware Image Package (BL2, BL31, BL33)
 ├── README.md                   # Project documentation
-└── run_fvp.sh                  # Main launcher script for FVP
-
+└── run_fvp.sh                  # Main launcher script for FVP (supports --trace-on)
 ```
 
 ## Quick Start
@@ -53,6 +55,9 @@ Run the launcher script directly:
 chmod +x run_fvp.sh
 ./run_fvp.sh
 
+# Optional: enable GICv5 IRS command tracing (writes to ./gicv5-irs-commands.log by default,
+# or override via GICV5_TRACE_FILE=/path/to/trace.log)
+./run_fvp.sh --trace-on
 ```
 
 ## Building TF-A Firmware (Optional)
@@ -163,6 +168,30 @@ Boot the environment, log in as `root` (no password), then run:
 
 ls /opt/kvm-selftests/arm64/
 ```
+
+## Running a GICv5 KVM Guest VM (`lkvm`)
+
+`rootfs/rootfs.ext2` includes a statically linked `kvmtool` binary at `/bin/lkvm` and a reusable guest payload under `/opt/vm/` (`Image`, `rootfs.ext2`, and `run_vm.sh`).
+
+Inside the booted FVP host shell (logged in as `root`), launch a 2-vCPU, 512 MiB KVM guest with `--irqchip gicv5`:
+
+```bash
+/opt/vm/run_vm.sh
+```
+
+Equivalent command:
+
+```bash
+/bin/lkvm run \
+  -k /opt/vm/Image \
+  -d /opt/vm/rootfs.ext2 \
+  -c 2 \
+  -m 512 \
+  --irqchip gicv5 \
+  -p "console=ttyS0 earlycon=uart8250,mmio,0x1000000 root=/dev/vda rw"
+```
+
+The guest boots `Linux 7.4.0-rc4` with virtual GICv5 (`GICv5 IRS: irs@3ffe0000 detected SPI range [0-31]`, `GICv5-PPI` and `GICv5-SPI` interrupts in `/proc/interrupts`). Note that `--irqchip gicv3` is rejected with `Failed to create virtual GIC` (`-ENODEV`) on this model because `ARM64_HAS_GICV5_LEGACY` is not present.
 
 ## Reference Patches
 
